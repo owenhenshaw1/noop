@@ -41,6 +41,7 @@ while let k = it.next() {
     case "--pad": a.pad = Int(it.next() ?? "") ?? a.pad
     case "--csv": a.csv = it.next()
     case "--exclude": a.exclude = Set((it.next() ?? "").split(separator: ",").compactMap { Int($0) })
+    case "--detect": break
     default: FileHandle.standardError.write(Data("unknown argument \(k)\n".utf8)); exit(2)
     }
 }
@@ -57,6 +58,37 @@ guard !a.db.isEmpty else {
 
 let db = try ReadOnlyDB(path: a.db)
 let rows = try db.sessions(device: a.device)
+
+// Personal fork: `--detect` replays the FULL detection pipeline (Stage 0 bounds + staging + bounds
+// refinement) from raw streams around each stored session and prints per-night totals, then exits.
+if CommandLine.arguments.contains("--detect") {
+    func hhmm(_ ts: Int) -> String {
+        let d = Date(timeIntervalSince1970: TimeInterval(ts))
+        let f = DateFormatter(); f.timeZone = TimeZone(identifier: "America/Edmonton"); f.dateFormat = "MM-dd HH:mm"
+        return f.string(from: d)
+    }
+    print("night        edited  storedStart storedEnd | detStart   detEnd    inbed  sleep   rem  deep light  wake  rem%  eff")
+    for r in rows where r.endTs - r.startTs > 4 * 3600 {
+        let st = try db.streams(device: a.streamDevice, from: r.startTs - 3 * 3600, to: r.endTs + 4 * 3600)
+        let sessions = SleepStager.detectSleep(hr: st.hr, rr: st.rr, resp: st.resp, gravity: st.grav,
+                                               tzOffsetSeconds: -7 * 3600, bandSleepState: st.band,
+                                               useSleepStagerV2: true)
+        // pick the detected session overlapping the stored one the most
+        guard let s = sessions.max(by: { max(0, min($0.end, r.endTs) - max($0.start, r.startTs)) < max(0, min($1.end, r.endTs) - max($1.start, r.startTs)) }) else {
+            print("\(hhmm(r.startTs))  no session detected"); continue
+        }
+        var tot: [String: Double] = [:]
+        for seg in s.stages { tot[seg.stage, default: 0] += Double(seg.end - seg.start) / 3600 }
+        let sleep = (tot["rem"] ?? 0) + (tot["deep"] ?? 0) + (tot["light"] ?? 0)
+        let inbed = Double(s.end - s.start) / 3600
+        print(String(format: "%@  %5d   %@ %@ | %@ %@  %5.2f  %5.2f %5.2f %5.2f %5.2f %5.2f  %3.0f  %4.2f",
+                     hhmm(r.startTs), r.userEdited ? 1 : 0, hhmm(r.startTs).suffix(5).description, hhmm(r.endTs).suffix(5).description,
+                     hhmm(s.start).suffix(5).description, hhmm(s.end).suffix(5).description,
+                     inbed, sleep, tot["rem"] ?? 0, tot["deep"] ?? 0, tot["light"] ?? 0, tot["wake"] ?? 0,
+                     sleep > 0 ? (tot["rem"] ?? 0) / sleep * 100 : 0, s.efficiency))
+    }
+    exit(0)
+}
 guard !rows.isEmpty else { print("no sessions for device \(a.device)"); exit(1) }
 // Which `userEdited` rows carry a HUMAN-AUTHORED hypnogram rather than machine stages re-derived over a
 // human-corrected window. Only the former can serve as a stage-level reference.

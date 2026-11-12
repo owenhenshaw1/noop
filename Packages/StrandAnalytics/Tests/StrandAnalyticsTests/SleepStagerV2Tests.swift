@@ -189,8 +189,8 @@ final class SleepStagerV2Tests: XCTestCase {
         for minutes in stride(from: 0.0, through: 180.0, by: 2.5) {
             let cLong = minutes / longNight, cShort = minutes / fragment
             // Strip the fraction-of-session REM ramp; what remains is the latency guard alone.
-            let guardLong = 1.0 * cLong - SleepStagerV2.cyclePrior(cLong, minutes)["rem"]!
-            let guardShort = 1.0 * cShort - SleepStagerV2.cyclePrior(cShort, minutes)["rem"]!
+            let guardLong = SleepStagerV2.remRampSlope * cLong - SleepStagerV2.cyclePrior(cLong, minutes)["rem"]!
+            let guardShort = SleepStagerV2.remRampSlope * cShort - SleepStagerV2.cyclePrior(cShort, minutes)["rem"]!
             XCTAssertEqual(guardLong, guardShort, accuracy: 1e-12,
                            "guard at \(minutes) min must not depend on session length "
                            + "(10 h gave \(guardLong), 3 h gave \(guardShort))")
@@ -374,7 +374,8 @@ final class SleepStagerV2Tests: XCTestCase {
         let segs = SleepStagerV2.stageSession(start: start, end: start + dur, grav: grav, hr: hr, rr: rr, resp: [])
         let golden: [(Int, Int, String)] = [
             (0, 5070, "deep"), (5070, 5310, "light"), (5310, 5550, "rem"),
-            (5550, 10740, "light"), (10740, 16290, "rem"), (16290, 21600, "wake")]
+            // Fork: re-frozen for remRampSlope = 0.9 (upstream 1.0 gave the REM bout 10740–16290).
+            (5550, 10740, "light"), (10740, 16200, "rem"), (16200, 21600, "wake")]
         XCTAssertEqual(segs.count, golden.count, "segment count")
         for k in 0..<min(segs.count, golden.count) {
             XCTAssertEqual(segs[k].start, start + golden[k].0, "seg \(k) start")

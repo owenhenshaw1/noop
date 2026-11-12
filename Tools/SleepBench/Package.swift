@@ -22,7 +22,8 @@ let package = Package(
         .package(path: "../../Packages/WhoopStore"),
     ],
     targets: [
-        .executableTarget(name: "sleepbench", dependencies: ["StrandAnalytics", "WhoopProtocol", "WhoopStore"]),
+        .systemLibrary(name: "SQLite3", path: "Sources/SQLite3"),
+        .executableTarget(name: "sleepbench", dependencies: ["StrandAnalytics", "WhoopProtocol", "WhoopStore", "SQLite3"]),
         // The scoring primitives are pure functions over label arrays, so they are unit-testable without a
         // database. `swift test` here needs no health data and no `--db` argument.
         .testTarget(name: "sleepbenchTests", dependencies: ["sleepbench"]),

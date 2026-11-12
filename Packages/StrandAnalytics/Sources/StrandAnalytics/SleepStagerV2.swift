@@ -521,9 +521,13 @@ public enum SleepStagerV2 {
     /// it MORE variable, not less (CV 0.617 as a fraction vs 0.537 in minutes). The `c < 0.12` step this
     /// replaced therefore scaled a fixed physiological interval by session length: across one WHOOP 5 user's
     /// own recorded nights it ranged 7.4–84.5 min, an 11× spread, for the same wearer and the same physiology.
+    /// Late-night REM ramp. Upstream 1.0; this fork 0.9 — with 1.0, neutral evidence already favours
+    /// REM over light past c ≈ 0.82 (log(0.22/0.50) + c > 0), which is where a wearer's still-but-awake
+    /// morning epochs landed. Kotlin twin: `SleepStagerV2.cyclePrior`.
+    static let remRampSlope = 0.9
     static func cyclePrior(_ c: Double, _ minutesSinceOnset: Double) -> [String: Double] {
         ["deep": 1.2 * max(0.0, 1.0 - c / 0.55),
-         "rem": 1.0 * c - remLatencyGuard(minutesSinceOnset),
+         "rem": remRampSlope * c - remLatencyGuard(minutesSinceOnset),
          "light": 0.0, "awake": 0.0]
     }
 

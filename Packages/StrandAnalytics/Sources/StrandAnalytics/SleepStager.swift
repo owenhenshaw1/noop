@@ -1589,12 +1589,20 @@ public enum SleepStager {
             // (`bandSleepState`) scored "asleep". No-op when the band is absent (WHOOP 4.0) or the flag is
             // off; stager-agnostic (corrects whichever hypnogram V1/V2 produced). Efficiency below is then
             // computed on the corrected stages, so a night NOOP over-called wake on reports true efficiency.
-            let stages = applyBandStateWakeVeto(rawStages, start: p.start, end: p.end,
+            let vetoed = applyBandStateWakeVeto(rawStages, start: p.start, end: p.end,
                                                 bandSleepState: bandSleepState)
-            let eff = efficiency(start: p.start, end: p.end, stages: stages)
-            let avgHrv = sessionAvgHRV(start: p.start, end: p.end, rr: rrS)
-            sessions.append(SleepSession(start: p.start, end: p.end, efficiency: eff,
+            // Personal fork: band-wake onset relabel + heart-rate tail trim (see SleepBoundsRefinement).
+            let refined = SleepBoundsRefinement.refine(start: p.start, end: p.end, stages: vetoed,
+                                                       hr: hrS, bandSleepState: bandSleepState)
+            let stages = refined.stages
+            let sessionEnd = refined.end
+            let eff = efficiency(start: p.start, end: sessionEnd, stages: stages)
+            let avgHrv = sessionAvgHRV(start: p.start, end: sessionEnd, rr: rrS)
+            sessions.append(SleepSession(start: p.start, end: sessionEnd, efficiency: eff,
                                          stages: stages, restingHR: resting, avgHRV: avgHrv))
+            if sessionEnd != p.end {
+                traceSink?("sleep-bounds: tail trimmed \((p.end - sessionEnd) / 60) min by HR rule")
+            }
             traceSink?(GateTrace.runLine(index: runIndex, startTs: p.start, endTs: p.end,
                 verdict: .kept, gate: "accepted",
                 detail: "spanMin=\(spanMin) eff=\(round2(eff)) restingHR=\(resting ?? -1) daytime=\(isDaytime)"))

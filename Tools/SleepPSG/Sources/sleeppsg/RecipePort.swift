@@ -373,7 +373,7 @@ enum V2Recipe {
 
     static func cyclePrior(_ c: Double, _ minutesSinceOnset: Double, _ cfg: RecipeConfig) -> [String: Double] {
         ["deep": 1.2 * max(0.0, 1.0 - c / 0.55),
-         "rem": 1.0 * c - remLatencyGuard(minutesSinceOnset, cfg),
+         "rem": 0.9 * c - remLatencyGuard(minutesSinceOnset, cfg),  // fork: mirrors SleepStagerV2.remRampSlope
          "light": 0.0, "awake": 0.0]
     }
 
