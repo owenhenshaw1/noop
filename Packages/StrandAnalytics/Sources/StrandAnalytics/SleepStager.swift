@@ -1598,8 +1598,14 @@ public enum SleepStager {
             let sessionEnd = refined.end
             let eff = efficiency(start: p.start, end: sessionEnd, stages: stages)
             let avgHrv = sessionAvgHRV(start: p.start, end: sessionEnd, rr: rrS)
+            // Personal fork: the stored/displayed resting HR is the 40th percentile of the night's HR
+            // (SleepBoundsRefinement.restingHRPercentile) rather than the lowest 5-min bin, which ran
+            // 4 bpm below the official app on the two same-night comparisons available. `resting`
+            // (lowest 5-min) still drives the daytime/nap gates above, unchanged.
+            let shownResting = SleepBoundsRefinement.restingHRPercentile(start: p.start, end: sessionEnd,
+                                                                         hr: hrS) ?? resting
             sessions.append(SleepSession(start: p.start, end: sessionEnd, efficiency: eff,
-                                         stages: stages, restingHR: resting, avgHRV: avgHrv))
+                                         stages: stages, restingHR: shownResting, avgHRV: avgHrv))
             if sessionEnd != p.end {
                 traceSink?("sleep-bounds: tail trimmed \((p.end - sessionEnd) / 60) min by HR rule")
             }

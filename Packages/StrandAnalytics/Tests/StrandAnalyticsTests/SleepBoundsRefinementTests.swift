@@ -104,3 +104,25 @@ final class SleepBoundsRefinementTests: XCTestCase {
         XCTAssertEqual(r.stages, lightNight())
     }
 }
+
+final class SleepRestingHRPercentileTests: XCTestCase {
+    func testPercentileOfKnownDistribution() {
+        // 0..999 bpm-ish ramp (unrealistic values, exact arithmetic): p40 of 1000 samples is index 400.
+        let start = 1_749_517_200
+        let hr = (0..<1000).map { HRSample(ts: start + $0, bpm: 40 + $0 / 50) }   // 40...59, 50 each
+        XCTAssertEqual(SleepBoundsRefinement.restingHRPercentile(start: start, end: start + 1000, hr: hr), 48)
+    }
+
+    func testTooSparseReturnsNil() {
+        let start = 1_749_517_200
+        let hr = (0..<100).map { HRSample(ts: start + $0, bpm: 50) }
+        XCTAssertNil(SleepBoundsRefinement.restingHRPercentile(start: start, end: start + 100, hr: hr))
+    }
+
+    func testIgnoresZeroSamples() {
+        let start = 1_749_517_200
+        var hr = (0..<700).map { HRSample(ts: start + $0, bpm: 55) }
+        hr += (700..<1400).map { HRSample(ts: start + $0, bpm: 0) }
+        XCTAssertEqual(SleepBoundsRefinement.restingHRPercentile(start: start, end: start + 1400, hr: hr), 55)
+    }
+}

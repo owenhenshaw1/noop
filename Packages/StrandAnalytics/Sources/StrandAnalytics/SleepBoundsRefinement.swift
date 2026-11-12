@@ -40,6 +40,23 @@ enum SleepBoundsRefinement {
 
     struct Result { let end: Int; let stages: [StageSegment] }
 
+    // Resting HR
+    /// Percentile of the night's HR samples reported as resting HR. 0.40 reproduced the official app's
+    /// value within 1 bpm on both same-night comparisons (51/52) and its 30-day median (53) across nine
+    /// nights; the lowest-5-min-bin definition sat 4 bpm below on all of them.
+    static let restingHRPercentile = 0.40
+    /// Fewer samples than this (10 min at 1 Hz) and the percentile is not meaningful: fall back.
+    static let restingHRMinSamples = 600
+
+    /// `restingHRPercentile` of the session's HR, or nil when too sparse.
+    static func restingHRPercentile(start: Int, end: Int, hr: [HRSample]) -> Int? {
+        guard enabled else { return nil }
+        let v = hr.filter { $0.ts >= start && $0.ts <= end && $0.bpm > 0 }.map { $0.bpm }.sorted()
+        guard v.count >= restingHRMinSamples else { return nil }
+        let idx = min(v.count - 1, Int(Double(v.count) * restingHRPercentile))
+        return v[idx]
+    }
+
     static func refine(start: Int, end: Int, stages: [StageSegment],
                        hr: [HRSample], bandSleepState: [(ts: Int, state: Int)]) -> Result {
         guard enabled, end > start, !stages.isEmpty else { return Result(end: end, stages: stages) }
