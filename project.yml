@@ -538,7 +538,9 @@ schemes:
       targets:
         NOOPiOS: all
     run:
-      config: Debug
+      # Personal fork: Run builds Release (optimised). This install is only ever run from Xcode, and an
+      # unoptimised Debug build left the on-device sleep/strain scoring pass running for hours.
+      config: Release
   # `xcodebuild -scheme NOOPWatch …` compile-verifies the watchOS app + its embedded complication
   # extension (M3). Name matches the app-build CI matrix entry the verify script adds.
   NOOPWatch:
