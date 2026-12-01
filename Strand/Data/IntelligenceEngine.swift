@@ -3205,8 +3205,28 @@ final class IntelligenceEngine: ObservableObject {
         // A manual row is eligible when it looks under-scored (negligible kcal, #137) OR it's missing
         // strain (the merged-workout case, where kcal is the SUM of inputs so it never looks under-scored
         // yet Effort stays blank forever). `improves` then accepts a strain-only gain for the latter.
-        for row in rows where row.source == "manual"
-            && (ManualWorkoutRescore.looksUnderScored(currentKcal: row.energyKcal) || row.strain == nil) {
+        for row in rows where row.source == "manual" {
+            // Personal fork: a chest strap that recorded this window scores it, and its result replaces
+            // whatever the band produced, so a WHOOP offload never re-scores the session from wrist HR.
+            // Idempotent: once stored, a second pass computes the same numbers and writes nothing.
+            if let strap = await Repository.chestStrapWorkoutId(store: store, source: row.source,
+                                                                from: row.startTs, to: row.endTs),
+               let samples = try? await store.hrSamples(deviceId: strap, from: row.startTs,
+                                                        to: row.endTs, limit: 20_000),
+               let s = ManualWorkoutRescore.scored(windowSamples: samples, profile: up, hrMax: hrMax,
+                                                   restingHR: restingHR, effortMethod: effortMethod) {
+                if s.avgHr != row.avgHr || s.maxHr != row.maxHr || s.strain != row.strain
+                    || (s.kcal != nil && s.kcal != row.energyKcal) {
+                    updated.append(WorkoutRow(
+                        startTs: row.startTs, endTs: row.endTs, sport: row.sport, source: row.source,
+                        durationS: row.durationS, energyKcal: s.kcal ?? row.energyKcal, avgHr: s.avgHr,
+                        maxHr: s.maxHr, strain: s.strain, distanceM: row.distanceM, zonesJSON: row.zonesJSON,
+                        notes: row.notes, steps: row.steps))
+                }
+                continue
+            }
+            guard ManualWorkoutRescore.looksUnderScored(currentKcal: row.energyKcal) || row.strain == nil
+            else { continue }
             guard let samples = try? await store.hrSamples(deviceId: deviceId, from: row.startTs,
                                                            to: row.endTs, limit: 20_000),
                   let s = ManualWorkoutRescore.scored(windowSamples: samples, profile: up, hrMax: hrMax,

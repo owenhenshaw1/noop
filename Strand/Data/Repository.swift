@@ -2878,8 +2878,8 @@ final class Repository: ObservableObject {
                     // row's `source` IS its computed strap id ("<base>-noop"), so a bout auto-detected on a 2nd
                     // WHOOP reads "<base>" instead of the active strap's empty window. Resolved on the main actor;
                     // only the resulting Sendable String crosses into the task.
-                    let hrIds = Self.workoutHrDeviceIds(source: rows[idx].source, activeStrapId: deviceId,
-                                                        importedIds: importedReadIds)
+                    let hrIds = await workoutHrIds(source: rows[idx].source, from: startTs, to: endTs,
+                                                   store: store)
                     group.addTask { [hrIds] in
                         // #836: aggregate in SQLite over the WHOLE window instead of reducing up to 8000
                         // materialised rows. The old read capped at 8000, so a workout longer than ~2h13m
@@ -2961,6 +2961,39 @@ final class Repository: ObservableObject {
                                                importedIds: [String]) -> [String] {
         guard WorkoutSource.classify(source) == .detected else { return importedIds }
         return [source.hasSuffix("-noop") ? String(source.dropLast(5)) : source]
+    }
+
+    /// Personal fork: the chest strap that recorded a MANUAL workout's window, or nil. See
+    /// `ChestStrapWorkoutHR`. Shared by the Repository's workout readers and the engine's re-score so the
+    /// chart, zones, Avg HR and stored Effort all come from the same strap.
+    nonisolated static func chestStrapWorkoutId(store: WhoopStore, source: String,
+                                                from: Int, to: Int) async -> String? {
+        guard WorkoutSource.classify(source) == .manual, to > from else { return nil }
+        let paired = (try? DeviceRegistryStore(dbQueue: store.registryWriter).all()) ?? []
+        let ids = ChestStrapWorkoutHR.eligibleStrapIds(paired)
+        guard !ids.isEmpty else { return nil }
+        var counts: [(id: String, samples: Int)] = []
+        for id in ids {
+            let n = (try? await store.hrWindowStats(primaryId: id, secondaryId: id, from: from, to: to))?.n ?? 0
+            counts.append((id: id, samples: n))
+        }
+        return ChestStrapWorkoutHR.pick(windowSeconds: to - from, counts: counts)
+    }
+
+    /// The ids a workout's HR reads use: the recording chest strap when there is one, else
+    /// `workoutHrDeviceIds`.
+    private func workoutHrIds(source: String, from: Int, to: Int, store: WhoopStore) async -> [String] {
+        if let strap = await Self.chestStrapWorkoutId(store: store, source: source, from: from, to: to) {
+            return [strap]
+        }
+        return Self.workoutHrDeviceIds(source: source, activeStrapId: deviceId, importedIds: importedReadIds)
+    }
+
+    private func workoutHrIds(source: String, from: Int, to: Int) async -> [String] {
+        if let store = await ensureStore() {
+            return await workoutHrIds(source: source, from: from, to: to, store: store)
+        }
+        return Self.workoutHrDeviceIds(source: source, activeStrapId: deviceId, importedIds: importedReadIds)
     }
 
     // MARK: - Workout editing (manual add/edit · relabel · dismiss · delete)
@@ -3329,8 +3362,7 @@ final class Repository: ObservableObject {
         guard to > from else { return [] }
         let span = to - from
         let bucket = max(15, min(300, span / 120))
-        let ids = Self.workoutHrDeviceIds(source: source, activeStrapId: deviceId,
-                                          importedIds: importedReadIds)
+        let ids = await workoutHrIds(source: source, from: from, to: to)
         return await hrBuckets(deviceIds: ids, from: from, to: to, bucketSeconds: bucket)
     }
 
@@ -3346,8 +3378,7 @@ final class Repository: ObservableObject {
     /// without a row keeps today's behaviour.
     func workoutZoneMinutes(from: Int, to: Int, zoneSet: HRZoneSet, source: String = "") async -> [Double]? {
         guard to > from else { return nil }
-        let ids = Self.workoutHrDeviceIds(source: source, activeStrapId: deviceId,
-                                          importedIds: importedReadIds)
+        let ids = await workoutHrIds(source: source, from: from, to: to)
         let samples = await hrSamples(deviceIds: ids, from: from, to: to)
         guard !samples.isEmpty else { return nil }
         let tiz = HRZones.timeInZone(samples, zoneSet: zoneSet)
@@ -3367,8 +3398,7 @@ final class Repository: ObservableObject {
         guard to > from, maxHR > 0 else { return nil }
         let readFrom = max(from, to - HeartRateRecovery.eligibilityLookbackSeconds)
         let readTo = to + 5 * 60 + HeartRateRecovery.measurementToleranceSeconds
-        let ids = Self.workoutHrDeviceIds(source: source, activeStrapId: deviceId,
-                                          importedIds: importedReadIds)
+        let ids = await workoutHrIds(source: source, from: from, to: to)
         let samples = await hrSamples(deviceIds: ids, from: readFrom, to: readTo, limit: 2_000)
         return HeartRateRecovery.calculate(samples: samples, workoutStart: from, workoutEnd: to,
                                            maxHR: maxHR)
