@@ -35,6 +35,10 @@ struct SettingsView: View {
     @State private var backupAlertTitle = ""
     @State private var backupAlertMessage = ""
     @State private var showBackupAlert = false
+    // Personal fork: Export range (RangeShareExport).
+    @State private var showRangeExport = false
+    @State private var rangeFrom = RangeShareExport.defaultFrom()
+    @State private var rangeTo = Date()
     /// #1807: a restore refused ONLY for size is recoverable, so it gets its own two-button alert rather
     /// than the shared single-OK one every other backup outcome uses.
     @State private var showOversizeRestoreConfirm = false
@@ -334,6 +338,11 @@ struct SettingsView: View {
             Button("Cancel", role: .cancel) { }
         } message: {
             Text("A marker starts the selected phase and ends the previous one. This only timestamps the local capture file; it sends nothing to the strap.")
+        }
+        .sheet(isPresented: $showRangeExport) {
+            RangeExportSheet(from: $rangeFrom, to: $rangeTo,
+                             onExport: { showRangeExport = false; runRangeExport() },
+                             onClose: { showRangeExport = false })
         }
         .sheet(isPresented: $showWhatsNew) {
             WhatsNewView(onClose: { showWhatsNew = false })
@@ -2184,6 +2193,16 @@ struct SettingsView: View {
                     .disabled(backupBusy)
                 }
 
+                Button {
+                    rangeFrom = RangeShareExport.defaultFrom()
+                    rangeTo = Date()
+                    showRangeExport = true
+                } label: {
+                    backupButtonLabel(String(localized: "Export range…"), systemImage: "calendar")
+                }
+                .buttonStyle(NoopButtonStyle(.secondary, fullWidth: true))
+                .disabled(backupBusy)
+
                 if backupBusy {
                     HStack(spacing: NoopMetrics.space2) {
                         ProgressView().controlSize(.small)
@@ -2271,6 +2290,30 @@ struct SettingsView: View {
         Task {
             let result = await DataBackup.runImport(allowOversize: allowOversize)
             handleBackup(result)
+        }
+    }
+
+    private func runRangeExport() {
+        backupBusy = true
+        let from = rangeFrom, to = rangeTo
+        Task {
+            // Let the range sheet finish dismissing before the document picker presents.
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            let result = await RangeShareExport.run(repo: model.repo, from: from, to: to)
+            backupBusy = false
+            switch result {
+            case .cancelled:
+                return
+            case .exported(let url, let bytes):
+                backupAlertTitle = String(localized: "Range exported")
+                let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+                backupAlertMessage = String(localized: "Saved \(url.lastPathComponent) (\(size)). This is a partial export for sharing, not a backup, and it can't be restored.")
+                showBackupAlert = true
+            case .failure(let message):
+                backupAlertTitle = String(localized: "Export problem")
+                backupAlertMessage = message
+                showBackupAlert = true
+            }
         }
     }
 
