@@ -25,6 +25,10 @@ struct BackupSyncView: View {
     @State private var snapshots: [FolderBackup.Snapshot] = []
     @State private var pendingRestore: FolderBackup.Snapshot?
     @State private var confirmRestore = false
+    // Personal fork: Export range (RangeShareExport).
+    @State private var showRangeExport = false
+    @State private var rangeFrom = RangeShareExport.defaultFrom()
+    @State private var rangeTo = Date()
 
     var body: some View {
         ScreenScaffold(
@@ -32,6 +36,7 @@ struct BackupSyncView: View {
             subtitle: "Save a full backup to a folder you choose - point it at Google Drive, iCloud or Dropbox for off-device sync."
         ) {
             VStack(alignment: .leading, spacing: NoopMetrics.sectionGap) {
+                rangeCard
                 folderCard
                 autoCard
                 restoreCard
@@ -41,6 +46,11 @@ struct BackupSyncView: View {
         .alert(alertTitle, isPresented: $showAlert) {
             Button("OK", role: .cancel) {}
         } message: { Text(alertMessage) }
+        .sheet(isPresented: $showRangeExport) {
+            RangeExportSheet(from: $rangeFrom, to: $rangeTo,
+                             onExport: { showRangeExport = false; runRangeExport() },
+                             onClose: { showRangeExport = false })
+        }
         // Pick which snapshot to restore - the folder's own snapshots, newest first (must-fix #1).
         .sheet(isPresented: $showRestoreSheet) {
             RestorePickerSheet(snapshots: snapshots) { chosen in
@@ -164,6 +174,26 @@ struct BackupSyncView: View {
         }
     }
 
+    /// Personal fork: a small export of one time window, for sharing a night or a workout without the
+    /// full backup. Needs no folder, so it is enabled whether or not one is chosen.
+    private var rangeCard: some View {
+        StrandCard(padding: 20) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Export a time range")
+                    .font(StrandFont.headline).foregroundStyle(StrandPalette.textPrimary)
+                Text("A small file with every heartbeat, heart rate, motion and sleep data for the window you pick, plus your daily scores. A night is usually 2–3 MB. For sharing, not for restoring.")
+                    .font(StrandFont.footnote).foregroundStyle(StrandPalette.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                NoopButton("Export range…", systemImage: "calendar", kind: .primary, fullWidth: true) {
+                    rangeFrom = RangeShareExport.defaultFrom()
+                    rangeTo = Date()
+                    showRangeExport = true
+                }
+                .disabled(busy)
+            }
+        }
+    }
+
     private var restoreCard: some View {
         StrandCard(padding: 20) {
             VStack(alignment: .leading, spacing: 10) {
@@ -181,6 +211,30 @@ struct BackupSyncView: View {
     }
 
     // MARK: - Actions
+
+    private func runRangeExport() {
+        busy = true
+        let from = rangeFrom, to = rangeTo
+        Task {
+            // Let the range sheet finish dismissing before the document picker presents.
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            let result = await RangeShareExport.run(repo: model.repo, from: from, to: to)
+            busy = false
+            switch result {
+            case .cancelled:
+                return
+            case .exported(let url, let bytes):
+                alertTitle = String(localized: "Range exported")
+                let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+                alertMessage = String(localized: "Saved \(url.lastPathComponent) (\(size)). This is a partial export for sharing, not a backup, and it can't be restored.")
+                showAlert = true
+            case .failure(let message):
+                alertTitle = String(localized: "Export problem")
+                alertMessage = message
+                showAlert = true
+            }
+        }
+    }
 
     private func chooseFolder() {
         #if os(macOS)
