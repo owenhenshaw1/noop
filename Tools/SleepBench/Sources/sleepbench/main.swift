@@ -68,7 +68,16 @@ if CommandLine.arguments.contains("--detect") {
         return f.string(from: d)
     }
     print("night        edited  storedStart storedEnd | detStart   detEnd    inbed  sleep   rem  deep light  wake  rem%  eff")
-    for r in rows where r.endTs - r.startTs > 4 * 3600 {
+    // DETECT_WINDOWS="start-end,..." replays arbitrary nights instead of stored sessions.
+    var targets: [(startTs: Int, endTs: Int, userEdited: Bool)] = rows.filter { $0.endTs - $0.startTs > 4 * 3600 }
+        .map { ($0.startTs, $0.endTs, $0.userEdited) }
+    if let w = ProcessInfo.processInfo.environment["DETECT_WINDOWS"] {
+        targets = w.split(separator: ",").compactMap { p in
+            let ab = p.split(separator: "-").compactMap { Int($0) }
+            return ab.count == 2 ? (ab[0], ab[1], false) : nil
+        }
+    }
+    for r in targets {
         let st = try db.streams(device: a.streamDevice, from: r.startTs - 3 * 3600, to: r.endTs + 4 * 3600)
         let sessions = SleepStager.detectSleep(hr: st.hr, rr: st.rr, resp: st.resp, gravity: st.grav,
                                                tzOffsetSeconds: -7 * 3600, bandSleepState: st.band,

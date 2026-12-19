@@ -2873,7 +2873,9 @@ final class IntelligenceEngine: ObservableObject {
         // because a re-detected onset drifts as more raw data arrives. (Android twin: dismissedWindows.)
         let dismissedWindows = repo.dismissedSleepWindows()
         let skipWindows = editedWindows + dismissedWindows
-        let cachedSleepKept = cachedSleep.filter { s in
+        // Personal fork: drop a night's midnight-truncated twin (same startTs, earlier end) so the full
+        // night is what gets stored. See `SleepNightTwins`.
+        let cachedSleepKept = SleepNightTwins.collapse(cachedSleep).filter { s in
             !skipWindows.contains { s.startTs < $0.end && $0.start < s.endTs }   // time-overlap test
         }
         do {
